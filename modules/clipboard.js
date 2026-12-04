@@ -90,7 +90,17 @@ class Clipboard extends Module {
     }
     const formats = this.quill.getFormat(this.quill.selection.savedRange.index);
     if (formats[CodeBlock.blotName]) {
-      const text = container.innerText;
+      let text;
+      if (container === this.container) {
+        text = container.innerText;
+      } else {
+        let [elementMatchers, textMatchers] = this.prepareMatching(container);
+        text = traverse(container, elementMatchers, textMatchers)
+          .filter((op) => typeof op.insert === 'string')
+          .map((op) => op.insert)
+          .join('')
+          .replace(/\n$/, '');
+      }
       container.innerHTML = '';
       return new Delta().insert(text, { [CodeBlock.blotName]: formats[CodeBlock.blotName] });
     }
