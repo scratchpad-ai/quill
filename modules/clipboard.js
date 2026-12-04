@@ -18,6 +18,15 @@ let debug = logger('quill:clipboard');
 
 const DOM_KEY = '__ql-matcher';
 
+const BLOCK_TAGS = [
+  'address', 'article', 'aside', 'blockquote', 'center', 'dd', 'details', 'dialog', 'dir', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup',
+  'hr', 'legend', 'listing', 'main', 'menu', 'nav', 'ol', 'p', 'plaintext', 'pre', 'search', 'section',
+  'summary', 'ul', 'xmp'
+];
+
+const PRE_TAGS = ['listing', 'plaintext', 'pre', 'xmp'];
+
 const CLIPBOARD_CONFIG = [
   [Node.TEXT_NODE, matchText],
   [Node.TEXT_NODE, matchNewline],
@@ -73,24 +82,26 @@ class Clipboard extends Module {
   }
 
   convert(html) {
+    let container = this.container;
     if (typeof html === 'string') {
-      this.container.innerHTML = html.replace(/\>\r?\n +\</g, '><'); // Remove spaces between tags
-      return this.convert();
+      container = document.implementation.createHTMLDocument('').createElement('div');
+      container.className = 'ql-clipboard';
+      container.innerHTML = html.replace(/\>\r?\n +\</g, '><'); // Remove spaces between tags
     }
     const formats = this.quill.getFormat(this.quill.selection.savedRange.index);
     if (formats[CodeBlock.blotName]) {
-      const text = this.container.innerText;
-      this.container.innerHTML = '';
+      const text = container.innerText;
+      container.innerHTML = '';
       return new Delta().insert(text, { [CodeBlock.blotName]: formats[CodeBlock.blotName] });
     }
-    let [elementMatchers, textMatchers] = this.prepareMatching();
-    let delta = traverse(this.container, elementMatchers, textMatchers);
+    let [elementMatchers, textMatchers] = this.prepareMatching(container);
+    let delta = traverse(container, elementMatchers, textMatchers);
     // Remove trailing newline
     if (deltaEndsWith(delta, '\n') && delta.ops[delta.ops.length - 1].attributes == null) {
       delta = delta.compose(new Delta().retain(delta.length() - 1).delete(1));
     }
-    debug.log('convert', this.container.innerHTML, delta);
-    this.container.innerHTML = '';
+    debug.log('convert', container.innerHTML, delta);
+    container.innerHTML = '';
     return delta;
   }
 
@@ -122,7 +133,7 @@ class Clipboard extends Module {
     }, 1);
   }
 
-  prepareMatching() {
+  prepareMatching(container = this.container) {
     let elementMatchers = [], textMatchers = [];
     this.matchers.forEach((pair) => {
       let [selector, matcher] = pair;
@@ -134,7 +145,7 @@ class Clipboard extends Module {
           elementMatchers.push(matcher);
           break;
         default:
-          [].forEach.call(this.container.querySelectorAll(selector), (node) => {
+          [].forEach.call(container.querySelectorAll(selector), (node) => {
             // TODO use weakmap
             node[DOM_KEY] = node[DOM_KEY] || [];
             node[DOM_KEY].push(matcher);
@@ -170,7 +181,42 @@ function applyFormat(delta, format, value) {
 function computeStyle(node) {
   if (node.nodeType !== Node.ELEMENT_NODE) return {};
   const DOM_KEY = '__ql-computed-style';
-  return node[DOM_KEY] || (node[DOM_KEY] = window.getComputedStyle(node));
+  if (!node[DOM_KEY]) {
+    node[DOM_KEY] = node.ownerDocument.defaultView ? window.getComputedStyle(node) : inertStyle(node);
+  }
+  return node[DOM_KEY];
+}
+
+function inertStyle(node) {
+  let style = node.style || {};
+  let tagName = node.tagName.toLowerCase();
+  let display = style.display;
+  if (!display) {
+    if (tagName === 'li') {
+      display = 'list-item';
+    } else {
+      display = BLOCK_TAGS.indexOf(tagName) > -1 ? 'block' : 'inline';
+    }
+  }
+  let whiteSpace = 'normal';
+  for (let el = node; el != null && el.nodeType === Node.ELEMENT_NODE; el = el.parentNode) {
+    if (el.style && el.style.whiteSpace) {
+      whiteSpace = el.style.whiteSpace;
+      break;
+    }
+    if (PRE_TAGS.indexOf(el.tagName.toLowerCase()) > -1) {
+      whiteSpace = 'pre';
+      break;
+    }
+  }
+  return {
+    display: display,
+    whiteSpace: whiteSpace,
+    fontStyle: style.fontStyle || 'normal',
+    fontWeight: style.fontWeight || '400',
+    marginTop: '0',
+    marginBottom: '0'
+  };
 }
 
 function deltaEndsWith(delta, text) {
