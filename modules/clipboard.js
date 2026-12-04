@@ -245,6 +245,11 @@ function isLine(node) {
   return ['block', 'list-item'].indexOf(style.display) > -1;
 }
 
+function isBetweenInlines(node) {
+  return node.previousSibling != null && node.nextSibling != null &&
+         !isLine(node.previousSibling) && !isLine(node.nextSibling);
+}
+
 function traverse(node, elementMatchers, textMatchers) {  // Post-order
   if (node.nodeType === node.TEXT_NODE) {
     return textMatchers.reduce(function(delta, matcher) {
@@ -387,7 +392,8 @@ function matchText(node, delta) {
   if (node.parentNode.tagName === 'O:P') {
     return delta.insert(text.trim());
   }
-  if (text.trim().length === 0 && node.parentNode.classList.contains('ql-clipboard')) {
+  if (text.trim().length === 0 && node.parentNode.classList.contains('ql-clipboard') &&
+      !isBetweenInlines(node)) {
     return delta;
   }
   if (!computeStyle(node.parentNode).whiteSpace.startsWith('pre')) {
